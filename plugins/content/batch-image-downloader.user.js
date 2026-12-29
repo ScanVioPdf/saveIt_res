@@ -3,7 +3,7 @@
 // @name:zh-CN   批量图片下载器
 // @name:zh-TW   批次圖片下載器
 // @namespace    saveit.browser.batch-image-downloader
-// @version      1.1.1
+// @version      1.2.0
 // @description  Adds non-invasive download controls to large webpage images
 // @description:zh-CN  为网页中的大图添加不改变页面布局的下载按钮
 // @description:zh-TW  為網頁中的大圖新增不改變頁面版面的下載按鈕
@@ -14,14 +14,16 @@
 // @grant        GM_log
 // @grant        GM_addStyle
 // @grant        GM_download
+// @grant        GM_info
 // @saveit-option {"type":"switch","key":"enabled","label":"Enable download buttons","description":"Show download controls on large images","default":true}
-// @saveit-option {"type":"number","key":"min_size","label":"Minimum image size (px)","description":"Only show controls when both image dimensions meet this size","default":200,"min":50,"max":1000}
+// @saveit-option {"type":"slider","key":"min_size","label":"Minimum image size (px)","description":"Only show controls when both image dimensions meet this size","default":200,"min":50,"max":1000}
 // @saveit-option {"type":"switch","key":"show_size","label":"Show image dimensions","description":"Show image dimensions in the button tooltip","default":true}
 // ==/UserScript==
 
 'use strict';
 
 var STATE_KEY = '__saveitBuiltinImageDownloader';
+var scriptInfo = typeof GM_info !== 'undefined' && GM_info.script || {};
 var MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024;
 var MAX_INLINE_IMAGE_BYTES = 8 * 1024 * 1024;
 var IMAGE_EXTENSIONS = {
@@ -40,20 +42,18 @@ function numberInRange(value, fallback, minimum, maximum) {
 }
 
 var CFG = {
-    enabled: GM_getValue('enabled', true),
+    enabled: GM_getValue('enabled', true) && typeof GM_download === 'function' && scriptInfo.imageDownloadAvailable !== false,
     minSize: numberInRange(GM_getValue('min_size', 200), 200, 50, 1000),
     showSize: GM_getValue('show_size', true)
 };
 
 var state = {
     records: new Map(),
-    pendingLoads: new Map(),
     dataInfoCache: new WeakMap(),
     observer: null,
     resizeObserver: null,
     geometryTimer: null,
     routeTimer: null,
-    routePoller: null,
     lastUrl: window.location.href,
     style: null,
     pendingDownloads: new Set(),
@@ -64,8 +64,9 @@ var state = {
 window[STATE_KEY] = state;
 
 function localizedDownloadLabel() {
-    var language = (document.documentElement.lang || navigator.language || '').toLowerCase();
-    if (language.indexOf('zh') === 0) return language.indexOf('tw') !== -1 || language.indexOf('hk') !== -1 ? '下載圖片' : '下载图片';
+    if (scriptInfo.imageDownloadLabel) return scriptInfo.imageDownloadLabel;
+    var language = (navigator.language || document.documentElement.lang || '').toLowerCase();
+    if (language.indexOf('zh') === 0) return language.indexOf('tw') !== -1 || language.indexOf('hk') !== -1 || language.indexOf('hant') !== -1 ? '下載圖片' : '下载图片';
     return 'Download image';
 }
 
@@ -74,20 +75,22 @@ function isLargeEnough(image) {
 }
 
 function isRenderable(image) {
-    if (!image.isConnected || !isLargeEnough(image) || !getDownloadSource(image)) return false;
+    if (!image.isConnected || !image.complete || !isLargeEnough(image) || !getDownloadSource(image)) return false;
     var rect = image.getBoundingClientRect();
     var style = window.getComputedStyle(image);
-    return rect.width > 0 && rect.height > 0 &&
-        rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth &&
-        style.display !== 'none' && style.visibility !== 'hidden';
+    var visibleWidth = Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0);
+    var visibleHeight = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+    if (image.checkVisibility && !image.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
+    return visibleWidth >= 52 && visibleHeight >= 52 && style.display !== 'none' &&
+        style.visibility !== 'hidden' && parseFloat(style.opacity) > 0;
 }
 
 function getDownloadSource(image) {
-    var source = image.currentSrc || image.src || image.getAttribute('data-src') || image.getAttribute('data-original');
+    var source = image.currentSrc || image.getAttribute('src') || image.getAttribute('data-src') || image.getAttribute('data-original');
     if (!source) return null;
     if (/^data:/i.test(source)) return getDataImageInfo(image, source) ? source : null;
     try {
-        var url = new URL(source, window.location.href);
+        var url = new URL(source, image.baseURI || window.location.href);
         return /^(https?|blob):$/i.test(url.protocol) ? url.href : null;
     } catch (_) {
         return null;
@@ -204,19 +207,25 @@ function downloadImage(image) {
         return;
     }
 
-    var dataInfo = getDataImageInfo(image, source);
+    var dataInfo = /^data:/i.test(source) ? getDataImageInfo(image, source) : null;
     if (dataInfo) {
         if (requestNativeDownload(source, dataInfo.mimeType, dataInfo.size)) state.downloadCount++;
         return;
     }
 
     if (/^blob:/i.test(source)) {
+        if (typeof fetch !== 'function') return;
         var controller = typeof AbortController === 'function' ? new AbortController() : null;
         if (controller) state.pendingDownloads.add(controller);
         fetch(source, controller ? { signal: controller.signal } : undefined)
-            .then(function(response) { return response.blob(); })
+            .then(function(response) {
+                if (!response.ok || Number(response.headers.get('content-length')) > MAX_LOCAL_IMAGE_BYTES) {
+                    throw new Error('Image unavailable');
+                }
+                return response.blob();
+            })
             .then(function(blob) {
-                if (state.destroyed) return;
+                if (state.destroyed || !image.isConnected || getDownloadSource(image) !== source) return;
                 if (!blob || blob.size <= 0 || blob.size > MAX_LOCAL_IMAGE_BYTES) {
                     GM_log('cannot download image: local image is empty or too large');
                     return;
@@ -232,7 +241,7 @@ function downloadImage(image) {
             .catch(function(error) {
                 if (!error || error.name !== 'AbortError') GM_log('cannot inspect local image before download');
             })
-            .finally(function() {
+            .then(function() {
                 if (controller) state.pendingDownloads.delete(controller);
             });
         return;
@@ -245,6 +254,7 @@ function updateRecord(record) {
     if (state.destroyed) return;
     var image = record.image;
     var button = record.button;
+    if (!button.isConnected && document.body) document.body.appendChild(button);
     if (!isRenderable(image)) {
         button.hidden = true;
         return;
@@ -253,11 +263,14 @@ function updateRecord(record) {
     var rect = image.getBoundingClientRect();
     var buttonSize = 44;
     button.hidden = false;
-    button.style.left = Math.max(4, Math.min(window.innerWidth - buttonSize - 4, rect.right - buttonSize - 6)) + 'px';
+    var rtl = getComputedStyle(document.documentElement).direction === 'rtl';
+    var left = rtl ? rect.left + 6 : rect.right - buttonSize - 6;
+    button.style.left = Math.max(4, Math.min(window.innerWidth - buttonSize - 4, left)) + 'px';
     button.style.top = Math.max(4, Math.min(window.innerHeight - buttonSize - 4, rect.top + 6)) + 'px';
     button.title = CFG.showSize
         ? localizedDownloadLabel() + ' (' + image.naturalWidth + ' × ' + image.naturalHeight + ' px)'
         : localizedDownloadLabel();
+    button.setAttribute('aria-label', button.title);
 }
 
 function removeRecord(image) {
@@ -288,13 +301,12 @@ function applyButtonBaseStyle(button) {
             return '-' + letter.toLowerCase();
         }), declarations[property], 'important');
     });
-    var alwaysVisible = window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches;
+    var alwaysVisible = !window.matchMedia || window.matchMedia('(hover: none), (pointer: coarse)').matches;
     button.style.setProperty('opacity', alwaysVisible ? '.92' : '0', 'important');
+    button.style.setProperty('pointer-events', alwaysVisible ? 'auto' : 'none', 'important');
 }
 
 function createButton(image) {
-    if (state.records.has(image) || !isLargeEnough(image) || !getDownloadSource(image)) return;
-
     var button = document.createElement('button');
     button.type = 'button';
     button.className = 'saveit-image-download-button';
@@ -307,13 +319,15 @@ function createButton(image) {
         if (record.hideTimer !== null) window.clearTimeout(record.hideTimer);
         button.classList.add('saveit-image-download-button-visible');
         button.style.setProperty('opacity', '.92', 'important');
+        button.style.setProperty('pointer-events', 'auto', 'important');
     };
     record.hideSoon = function() {
         if (record.hideTimer !== null) window.clearTimeout(record.hideTimer);
         record.hideTimer = window.setTimeout(function() {
             button.classList.remove('saveit-image-download-button-visible');
-            var alwaysVisible = window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches;
+            var alwaysVisible = !window.matchMedia || window.matchMedia('(hover: none), (pointer: coarse)').matches;
             button.style.setProperty('opacity', alwaysVisible ? '.92' : '0', 'important');
+            button.style.setProperty('pointer-events', alwaysVisible ? 'auto' : 'none', 'important');
             record.hideTimer = null;
         }, 180);
     };
@@ -321,7 +335,7 @@ function createButton(image) {
     button.addEventListener('click', function(event) {
         event.preventDefault();
         event.stopPropagation();
-        downloadImage(image);
+        if (event.isTrusted && !state.destroyed && !button.hidden && isRenderable(image)) downloadImage(image);
     });
     image.addEventListener('mouseenter', record.show);
     image.addEventListener('mouseleave', record.hideSoon);
@@ -336,47 +350,20 @@ function createButton(image) {
     updateRecord(record);
 }
 
-function clearPendingLoad(image) {
-    var pending = state.pendingLoads.get(image);
-    if (!pending) return;
-    image.removeEventListener('load', pending.onLoad);
-    image.removeEventListener('error', pending.onError);
-    state.pendingLoads.delete(image);
-}
-
-function watchUntilLoaded(image) {
-    if (state.pendingLoads.has(image)) return;
-    var onLoad = function() {
-        clearPendingLoad(image);
-        if (!image.isConnected || state.destroyed) return;
-        createButton(image);
-        scheduleGeometryUpdate();
-    };
-    var onError = function() {
-        clearPendingLoad(image);
-        removeRecord(image);
-    };
-    state.pendingLoads.set(image, { onLoad: onLoad, onError: onError });
-    image.addEventListener('load', onLoad);
-    image.addEventListener('error', onError);
-}
-
 function processImage(image) {
-    if (!image || image.tagName !== 'IMG') return;
+    if (!image || image.tagName !== 'IMG' || !image.isConnected) return;
     if (!image.complete || image.naturalWidth <= 0) {
         var loadingRecord = state.records.get(image);
         if (loadingRecord) loadingRecord.button.hidden = true;
-        watchUntilLoaded(image);
         return;
     }
-    clearPendingLoad(image);
-    createButton(image);
+    if (!isLargeEnough(image) || !getDownloadSource(image)) return removeRecord(image);
     var record = state.records.get(image);
     if (record) updateRecord(record);
+    else createButton(image);
 }
 
 function cleanupImage(image) {
-    clearPendingLoad(image);
     removeRecord(image);
     state.dataInfoCache.delete(image);
 }
@@ -405,9 +392,6 @@ function updateAllGeometry() {
         if (!image.isConnected) removeRecord(image);
         else updateRecord(record);
     });
-    state.pendingLoads.forEach(function(_, image) {
-        if (!image.isConnected) clearPendingLoad(image);
-    });
 }
 
 function scheduleGeometryUpdate() {
@@ -416,7 +400,6 @@ function scheduleGeometryUpdate() {
 }
 
 function onResize() {
-    if (document.body) processTree(document.body);
     scheduleGeometryUpdate();
 }
 
@@ -432,7 +415,17 @@ function onRouteChange() {
     }, 300);
 }
 
+function onImageEvent(event) {
+    var image = event.target;
+    if (!image || image.tagName !== 'IMG' || state.destroyed) return;
+    if (event.type === 'error') cleanupImage(image);
+    else processImage(image);
+    scheduleGeometryUpdate();
+}
+
 function onMutations(mutations) {
+    if (state.destroyed) return;
+    if (window.location.href !== state.lastUrl) onRouteChange();
     mutations.forEach(function(mutation) {
         if (mutation.type === 'attributes') {
             processImage(mutation.target);
@@ -451,12 +444,15 @@ function startMonitoring() {
     }
     processTree(document.body);
     state.observer = new MutationObserver(onMutations);
-    state.observer.observe(document.body, {
+    state.observer.observe(document.documentElement, {
         childList: true,
         subtree: true,
         attributes: true,
         attributeFilter: ['src', 'srcset', 'data-src', 'data-original']
     });
+    // Picture media queries can change currentSrc without mutating the img element.
+    document.addEventListener('load', onImageEvent, true);
+    document.addEventListener('error', onImageEvent, true);
     document.addEventListener('scroll', scheduleGeometryUpdate, true);
     document.addEventListener('transitionend', scheduleGeometryUpdate, true);
     document.addEventListener('animationend', scheduleGeometryUpdate, true);
@@ -465,12 +461,6 @@ function startMonitoring() {
     window.addEventListener('pageshow', onRouteChange);
     window.addEventListener('popstate', onRouteChange);
     window.addEventListener('hashchange', onRouteChange);
-    state.routePoller = window.setInterval(function() {
-        if (window.location.href !== state.lastUrl) {
-            state.lastUrl = window.location.href;
-            onRouteChange();
-        }
-    }, 750);
     GM_log('image download controls started (minimum size: ' + CFG.minSize + 'px)');
 }
 
@@ -485,13 +475,13 @@ function destroy() {
     if (state.resizeObserver) state.resizeObserver.disconnect();
     if (state.geometryTimer !== null) window.clearTimeout(state.geometryTimer);
     if (state.routeTimer !== null) window.clearTimeout(state.routeTimer);
-    if (state.routePoller !== null) window.clearInterval(state.routePoller);
-    Array.from(state.pendingLoads.keys()).forEach(clearPendingLoad);
     state.pendingDownloads.forEach(function(controller) { controller.abort(); });
     state.pendingDownloads.clear();
     Array.from(state.records.keys()).forEach(removeRecord);
     if (state.style && state.style.parentNode) state.style.parentNode.removeChild(state.style);
     document.removeEventListener('DOMContentLoaded', startMonitoring);
+    document.removeEventListener('load', onImageEvent, true);
+    document.removeEventListener('error', onImageEvent, true);
     document.removeEventListener('scroll', scheduleGeometryUpdate, true);
     document.removeEventListener('transitionend', scheduleGeometryUpdate, true);
     document.removeEventListener('animationend', scheduleGeometryUpdate, true);
@@ -504,7 +494,8 @@ function destroy() {
     if (window[STATE_KEY] === state) delete window[STATE_KEY];
 }
 
-state.style = GM_addStyle('\
+if (CFG.enabled) state.style = GM_addStyle('\
+.saveit-image-download-button[hidden] { display:none !important; }\
 .saveit-image-download-button {\
     position: fixed !important;\
     box-sizing: border-box !important;\

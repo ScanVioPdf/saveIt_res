@@ -3,7 +3,7 @@
 // @name:zh-CN   自动展开内容
 // @name:zh-TW   自動展開內容
 // @namespace    saveit.browser.auto-expand-content
-// @version      1.1.0
+// @version      1.2.0
 // @description  Automatically expands collapsed comments, descriptions, and "read more" sections
 // @description:zh-CN  自动展开折叠的评论、描述和“阅读更多”部分
 // @description:zh-TW  自動展開折疊的評論、描述和「閱讀更多」部分
@@ -37,6 +37,7 @@ var state = {
     observer: null,
     scanTimer: null,
     expandedCount: 0,
+    handled: new WeakSet(),
     destroyed: false,
     destroy: destroy
 };
@@ -61,17 +62,23 @@ function normalizedLabel(element) {
 }
 
 function isSafeControl(element) {
-    if (!isVisible(element) || element.hasAttribute('data-saveit-expanded')) return false;
-    return !element.closest('nav, header, [role="menu"], [role="menubar"]');
+    if (!element.isConnected || state.handled.has(element) || element.isContentEditable ||
+        element.getAttribute('aria-expanded') === 'true' || !isVisible(element)) return false;
+    if (element.closest('nav, header, form, dialog, [role="dialog"], [role="menu"], [role="menubar"], ' +
+        '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], [aria-haspopup]')) return false;
+    if (element.form || element.hasAttribute('formaction') || element.hasAttribute('download')) return false;
+    var link = element.closest('a[href]');
+    if (link && link.getAttribute('href').trim().charAt(0) !== '#') return false;
+    return typeof element.click === 'function';
 }
 
 function clickElements(elements, groupName, labelMatcher, controlMatcher) {
     var clicked = 0;
     Array.prototype.forEach.call(elements, function(element) {
-        if (!isSafeControl(element)) return;
         if (labelMatcher && !labelMatcher(normalizedLabel(element))) return;
+        if (!isSafeControl(element)) return;
         if (controlMatcher && !controlMatcher(element)) return;
-        element.setAttribute('data-saveit-expanded', 'true');
+        state.handled.add(element);
         element.click();
         clicked++;
     });
@@ -83,11 +90,7 @@ function clickElements(elements, groupName, labelMatcher, controlMatcher) {
 }
 
 function queryAll(selectors) {
-    var result = [];
-    selectors.forEach(function(selector) {
-        Array.prototype.push.apply(result, document.querySelectorAll(selector));
-    });
-    return result;
+    return document.querySelectorAll(selectors.join(','));
 }
 
 function expandVideoContent() {
@@ -96,9 +99,10 @@ function expandVideoContent() {
         'ytd-text-inline-expander #expand',
         'ytd-expander #more',
         'tp-yt-paper-button#expand',
+        'ytm-expandable-video-description-body-renderer [aria-expanded="false"]',
         '#description-inline-expander [role="button"]'
     ]), 'video description', function(label) {
-        return /(^|\s)(more|show more|expand|展开|展開|更多)(\s|$)/i.test(label);
+        return /^(?:[.…]+\s*)?(more|show more|expand|展开|展開|更多|显示更多|顯示更多|もっと見る|더보기|mehr anzeigen|mostrar más)$/i.test(label);
     });
 }
 
@@ -109,7 +113,7 @@ function expandSocialContent() {
         'article [role="button"][aria-label]',
         'article a[role="link"]'
     ]), 'social post', function(label) {
-        return /(^|\s)(show more|read more|展开|展開|显示更多|顯示更多)(\s|$)/i.test(label);
+        return /^(show more|read more|展开|展開|显示更多|顯示更多|もっと見る|더 보기|mehr anzeigen|mostrar más)$/i.test(label);
     });
 }
 
@@ -128,7 +132,9 @@ function expandDiscussionContent() {
 function expandGenericContent() {
     if (!CFG.expandGeneric) return;
     var exactLabels = [
-        'read more', 'show more', 'see more', 'view more',
+        'read more', 'show more', 'see more', 'view more', 'lire la suite', 'afficher plus',
+        'leer más', 'mostrar más', 'ler mais', 'ver más', 'weiterlesen', 'mehr anzeigen', 'leggi di più',
+        '続きを読む', 'もっと見る', '더 보기', '더보기', 'читать далее', 'показать ещё', 'عرض المزيد',
         '展开', '展開', '展开全文', '展開全文', '查看更多', '檢視更多',
         '阅读全文', '閱讀全文', '显示更多', '顯示更多'
     ];
@@ -143,15 +149,12 @@ function expandGenericContent() {
             if (href && href.charAt(0) !== '#') return false;
             return hasDisclosureSemantics || element.getAttribute('role') === 'button' || href.length > 1;
         }
-        if (element.tagName === 'BUTTON' && element.type === 'submit') {
-            return hasDisclosureSemantics;
-        }
-        return true;
+        return hasDisclosureSemantics || element.type === 'button';
     });
 }
 
 function expandAll() {
-    if (state.destroyed || !document.body) return;
+    if (state.destroyed || !document.body || document.hidden) return;
     var hostname = window.location.hostname.toLowerCase();
 
     if (isHost(hostname, 'youtube.com') || isHost(hostname, 'youtu.be')) {
@@ -182,13 +185,16 @@ function startMonitoring() {
     expandAll();
     state.observer = new MutationObserver(function(mutations) {
         for (var i = 0; i < mutations.length; i++) {
-            if (mutations[i].addedNodes.length > 0) {
+            if (mutations[i].addedNodes.length > 0 || mutations[i].type === 'attributes') {
                 scheduleScan();
                 return;
             }
         }
     });
-    state.observer.observe(document.body, { childList: true, subtree: true });
+    state.observer.observe(document.body, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'aria-controls', 'hidden']
+    });
+    document.addEventListener('visibilitychange', scheduleScan);
     GM_log('started monitoring for collapsible content');
 }
 
@@ -202,6 +208,7 @@ function destroy() {
     if (state.scanTimer !== null) window.clearTimeout(state.scanTimer);
     if (state.observer) state.observer.disconnect();
     document.removeEventListener('DOMContentLoaded', startMonitoring);
+    document.removeEventListener('visibilitychange', scheduleScan);
     window.removeEventListener('pagehide', onPageHide);
     if (window[STATE_KEY] === state) delete window[STATE_KEY];
 }

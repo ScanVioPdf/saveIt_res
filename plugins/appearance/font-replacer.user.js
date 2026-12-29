@@ -3,7 +3,7 @@
 // @name:zh-CN   字体替换
 // @name:zh-TW   字型替換
 // @namespace    saveit.browser.font-replacer
-// @version      1.1.0
+// @version      1.2.0
 // @description  Replaces common text fonts while preserving code and icon glyphs
 // @description:zh-CN  替换常见文本字体，同时保留代码和图标字形
 // @description:zh-TW  取代常見文字字型，同時保留程式碼和圖示字形
@@ -45,23 +45,25 @@ function injectFontStyles() {
         return;
     }
 
+    if (!document.documentElement) {
+        document.addEventListener('DOMContentLoaded', injectFontStyles, { once: true });
+        return;
+    }
     var fontFamily = CFG.useSystemFont
-        ? '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"'
+        ? 'system-ui, -apple-system, Roboto, "Noto Sans", sans-serif'
         : 'Arial, "Helvetica Neue", Helvetica, sans-serif';
-    var readabilityRule = CFG.improveReadability
-        ? 'p, li, blockquote, dd { line-height: 1.6 !important; }'
-        : '';
-
-    var fontCSS = '\
-html, body, p, li, dt, dd, td, th, label, legend, caption, blockquote,\
-h1, h2, h3, h4, h5, h6, input, select, textarea {\
-    font-family: ' + fontFamily + ' !important;\
-}\
-' + readabilityRule + '\
-code, pre, kbd, samp, tt, var {\
-    font-family: "SF Mono", Monaco, "Cascadia Code", "Roboto Mono", Consolas, "Courier New", monospace !important;\
-}\
-';
+    // Target prose directly. Setting a global font on html/body also changes icon fonts,
+    // source code and form controls that inherit their typeface from an editor.
+    function prose(tags) {
+        return tags.map(function (tag) {
+            return tag + ':read-only:not([role="img"]):not([aria-hidden="true"]):not([class*="icon"])';
+        }).join(',');
+    }
+    var fontCSS = prose(['p', 'li', 'dt', 'dd', 'td', 'th', 'label', 'legend', 'caption', 'figcaption',
+        'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']) + '{font-family:' + fontFamily + ' !important;}';
+    if (CFG.improveReadability) {
+        fontCSS += prose(['p', 'li', 'blockquote', 'dd']) + '{line-height:1.6 !important;}';
+    }
 
     state.style = GM_addStyle(fontCSS);
     GM_log('font replacement applied (system font: ' + CFG.useSystemFont + ', readability: ' + CFG.improveReadability + ')');
@@ -74,6 +76,7 @@ function onPageHide(event) {
 function destroy() {
     if (state.destroyed) return;
     state.destroyed = true;
+    document.removeEventListener('DOMContentLoaded', injectFontStyles);
     if (state.style && state.style.parentNode) state.style.parentNode.removeChild(state.style);
     window.removeEventListener('pagehide', onPageHide);
     if (window[STATE_KEY] === state) delete window[STATE_KEY];

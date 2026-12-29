@@ -3,7 +3,7 @@
 // @name:zh-CN   Bilibili 广告跳过
 // @name:zh-TW   Bilibili 廣告跳過
 // @namespace    saveit.browser.bilibili-ad-skipper
-// @version      1.1.0
+// @version      1.2.0
 // @description  Skips supported video ad prompts and hides recognized promotional placements
 // @description:zh-CN  跳过支持的视频广告提示，并隐藏已识别的推广位
 // @description:zh-TW  略過支援的影片廣告提示，並隱藏已識別的推廣版位
@@ -15,7 +15,7 @@
 // @grant        GM_addStyle
 // @saveit-option {"type":"switch","key":"auto_skip","label":"Auto-skip video ads","description":"Click recognized video ad skip controls","default":true}
 // @saveit-option {"type":"switch","key":"hide_banners","label":"Hide promotional placements","description":"Hide recognized promotional placements on supported pages","default":true}
-// @saveit-option {"type":"number","key":"check_interval","label":"Check interval (ms)","description":"How often to check for a supported skip control","default":500,"min":100,"max":2000}
+// @saveit-option {"type":"slider","key":"check_interval","label":"Check interval (ms)","description":"How often to check for a supported skip control","default":500,"min":100,"max":2000}
 // ==/UserScript==
 
 'use strict';
@@ -64,27 +64,23 @@ function hidePromotionalPlacements() {
 
 function isVisible(element) {
     if (!element || element.disabled || element.getAttribute('aria-disabled') === 'true' ||
-        element.getAttribute('aria-hidden') === 'true') return false;
+        element.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]')) return false;
+    if (element.checkVisibility && !element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
     var style = window.getComputedStyle(element);
     return style.display !== 'none' && style.visibility !== 'hidden' &&
         parseFloat(style.opacity || '1') > 0 && element.getClientRects().length > 0;
 }
 
 function findAdPlayer() {
-    var players = document.querySelectorAll('#bilibili-player, .bpx-player-container');
+    var players = document.querySelectorAll('#bilibili-player, .bpx-player-container, .bilibili-player');
     for (var i = 0; i < players.length; i++) {
-        if (players[i].classList.contains('bpx-state-ad') || players[i].getAttribute('data-ad') === 'true') {
-            return players[i];
-        }
-    }
-
-    var player = players.length > 0 ? players[0] : null;
-    var root = player || document;
-    var markers = root.querySelectorAll('\
-.bpx-player-ads, .bilibili-player-ads, .bpx-player-ad-wrap, .bpx-player-adwrap,\
-.bpx-player-pic-ad, .bpx-player-ads-wrap, .bpx-player-ads-skip, .bpx-player-btn-skip');
-    for (var j = 0; j < markers.length; j++) {
-        if (isVisible(markers[j])) return root;
+        var player = players[i];
+        if (!isVisible(player)) continue;
+        if (player.classList.contains('bpx-state-ad') || player.getAttribute('data-ad') === 'true') return player;
+        // A generic skip button may belong to an opening title or chapter, not an ad.
+        var markers = player.querySelectorAll('.bpx-player-ads, .bilibili-player-ads, .bpx-player-ad-wrap, ' +
+            '.bpx-player-adwrap, .bpx-player-ads-wrap, .bpx-player-ads-skip, .bpx-player-ad-skip');
+        if (Array.prototype.some.call(markers, isVisible)) return player;
     }
     return null;
 }
@@ -95,17 +91,20 @@ function clickSkipButton() {
     if (!player) return false;
     var selectors = [
         '.bpx-player-ads-skip',
+        '.bpx-player-ad-skip',
+        '.bpx-player-ads .skip-button',
         '.bpx-player-btn-skip',
         '.bilibili-player-video-btn-jump',
         '.bilibili-player-video-toast-bottom-skip',
         '.bpx-player-ad-wrap .skip-button'
     ];
 
-    for (var i = 0; i < selectors.length; i++) {
-        var button = player.querySelector(selectors[i]);
+    var buttons = player.querySelectorAll(selectors.join(','));
+    for (var i = 0; i < buttons.length; i++) {
+        var button = buttons[i];
         if (!isVisible(button)) continue;
         var now = Date.now();
-        if (button === state.lastSkipButton && now - state.lastSkipAt < 1500) continue;
+        if (button === state.lastSkipButton && now - state.lastSkipAt < 1500) return false;
         state.lastSkipButton = button;
         state.lastSkipAt = now;
         button.click();
@@ -118,12 +117,18 @@ function clickSkipButton() {
 
 function startMonitoring() {
     if (state.destroyed || state.timer !== null) return;
-    hidePromotionalPlacements();
-    if (CFG.autoSkip) {
+    if (!state.style) hidePromotionalPlacements();
+    if (CFG.autoSkip && !document.hidden) {
         clickSkipButton();
         state.timer = window.setInterval(clickSkipButton, CFG.interval);
     }
     GM_log('video ad helper started (interval=' + CFG.interval + 'ms)');
+}
+
+function onVisibilityChange() {
+    if (!document.hidden) return startMonitoring();
+    if (state.timer !== null) window.clearInterval(state.timer);
+    state.timer = null;
 }
 
 function onPageHide(event) {
@@ -136,10 +141,12 @@ function destroy() {
     if (state.timer !== null) window.clearInterval(state.timer);
     if (state.style && state.style.parentNode) state.style.parentNode.removeChild(state.style);
     document.removeEventListener('DOMContentLoaded', startMonitoring);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('pagehide', onPageHide);
     if (window[STATE_KEY] === state) delete window[STATE_KEY];
 }
 
+document.addEventListener('visibilitychange', onVisibilityChange);
 window.addEventListener('pagehide', onPageHide);
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', startMonitoring, { once: true });

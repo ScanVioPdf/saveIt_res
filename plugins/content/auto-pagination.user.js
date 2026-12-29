@@ -3,7 +3,7 @@
 // @name:zh-CN   自动翻页
 // @name:zh-TW   自動翻頁
 // @namespace    saveit.browser.auto-pagination
-// @version      1.1.0
+// @version      1.2.0
 // @description  Automatically loads the next same-site page when scrolling near the bottom
 // @description:zh-CN  滚动接近底部时自动加载同一站点的下一页
 // @description:zh-TW  捲動接近底部時自動載入同一網站的下一頁
@@ -14,7 +14,7 @@
 // @grant        GM_log
 // @grant        GM_addStyle
 // @saveit-option {"type":"switch","key":"enabled","label":"Enable auto pagination","description":"Automatically load next-page content on supported pages","default":true}
-// @saveit-option {"type":"number","key":"threshold","label":"Trigger distance (px)","description":"Load the next page within this distance from the bottom","default":500,"min":100,"max":2000}
+// @saveit-option {"type":"slider","key":"threshold","label":"Trigger distance (px)","description":"Load the next page within this distance from the bottom","default":500,"min":100,"max":2000}
 // @saveit-option {"type":"switch","key":"show_separator","label":"Show page separators","description":"Display a divider between loaded pages","default":true}
 // ==/UserScript==
 
@@ -48,6 +48,8 @@ var state = {
     appendedNodes: [],
     scrollTimer: null,
     abortController: null,
+    timeout: null,
+    observer: null,
     loadId: 0,
     lastNextScanAt: 0,
     retryAfter: 0,
@@ -59,6 +61,9 @@ window[STATE_KEY] = state;
 
 var NEXT_PAGE_SELECTORS = [
     'a[rel~="next"]',
+    'link[rel~="next"]',
+    '.pagination .next a[href]',
+    '.pager .next a[href]',
     'a.next',
     'a.next-page',
     '.pagination a[aria-label]',
@@ -66,7 +71,8 @@ var NEXT_PAGE_SELECTORS = [
 ];
 
 var NEXT_LABELS = [
-    'next', 'next page', 'older', 'older posts',
+    'next', 'next page', 'older', 'older posts', 'suivant', 'page suivante', 'siguiente', 'página siguiente',
+    'nächste seite', 'weiter', 'próxima página', 'successiva', '次へ', '次のページ', '다음', '다음 페이지', 'следующая', 'التالي',
     '下一页', '下一頁', '下页', '下頁', '后一页', '後一頁',
     '›', '»', '→'
 ];
@@ -98,8 +104,8 @@ function resolvedDocumentBase(sourceDocument, responseUrl) {
 }
 
 function isUsableNextLink(link, baseUrl) {
-    if (!link || link.getAttribute('aria-disabled') === 'true' || link.hasAttribute('disabled')) return null;
-    var rawHref = link.getAttribute('href');
+    if (!link || link.hasAttribute('download') || link.closest('[aria-disabled="true"], [disabled], .disabled, [hidden]')) return null;
+    var rawHref = (link.getAttribute('href') || '').trim();
     if (!rawHref || rawHref.charAt(0) === '#') return null;
     var resolved = canonicalUrl(rawHref, baseUrl);
     if (!resolved || new URL(resolved).origin !== state.origin || state.visited[resolved]) return null;
@@ -116,7 +122,8 @@ function normalizedLinkLabel(link) {
 function isRecognizedNextLink(link) {
     var relTokens = (link.getAttribute('rel') || '').toLowerCase().split(/\s+/);
     return relTokens.indexOf('next') !== -1 || link.classList.contains('next') ||
-        link.classList.contains('next-page') || NEXT_LABELS.indexOf(normalizedLinkLabel(link)) !== -1;
+        link.classList.contains('next-page') || !!link.closest('.pagination .next, .pager .next') ||
+        NEXT_LABELS.indexOf(normalizedLinkLabel(link)) !== -1;
 }
 
 function findNextPageUrl(root, baseUrl) {
@@ -132,7 +139,9 @@ function findNextPageUrl(root, baseUrl) {
 
     var links = root.querySelectorAll('a[href]');
     for (var k = 0; k < links.length; k++) {
-        if (NEXT_LABELS.indexOf(normalizedLinkLabel(links[k])) === -1) continue;
+        var label = normalizedLinkLabel(links[k]);
+        if (NEXT_LABELS.indexOf(label) === -1) continue;
+        if (label.length === 1 && !links[k].closest('.pagination, .pager, nav, [role="navigation"]')) continue;
         var textUrl = isUsableNextLink(links[k], baseUrl);
         if (textUrl) return textUrl;
     }
@@ -155,6 +164,8 @@ function findContentPair(sourceDocument) {
         });
         return { sourceNodes: sourceArticles, target: targetArticle.parentElement };
     }
+    // A login, error or unrelated page often lacks the original content structure.
+    if (document.querySelector('main, [role="main"], #content, #main, .content, .main, article')) return null;
     return sourceDocument.body && document.body ? { source: sourceDocument.body, target: document.body } : null;
 }
 
@@ -217,7 +228,7 @@ function prepareClone(node, baseUrl) {
         if (element.tagName === 'IFRAME') element.removeAttribute('srcdoc');
         normalizeSrcset(element, baseUrl);
     });
-    Array.prototype.forEach.call(clone.querySelectorAll ? clone.querySelectorAll('script, base, meta, style, link') : [], function(element) {
+    Array.prototype.forEach.call(clone.querySelectorAll ? clone.querySelectorAll('script, base, meta, style, link, iframe, object, embed, form') : [], function(element) {
         element.remove();
     });
     return clone;
@@ -238,7 +249,8 @@ function appendPage(sourceDocument, baseUrl) {
     if (sourceChildren.length === 0) return 0;
 
     var clones = sourceChildren.filter(function(child) {
-        return !/^(SCRIPT|BASE|META|STYLE|LINK)$/i.test(child.tagName);
+        if (pair.source === sourceDocument.body && /^(HEADER|FOOTER)$/i.test(child.tagName)) return false;
+        return !/^(SCRIPT|BASE|META|STYLE|LINK|IFRAME|OBJECT|EMBED|FORM|NAV)$/i.test(child.tagName);
     }).map(function(child) {
         return prepareClone(child, baseUrl);
     });
@@ -257,8 +269,19 @@ function appendPage(sourceDocument, baseUrl) {
     return clones.length;
 }
 
+function cancelLoad() {
+    state.loadId++;
+    if (state.abortController) state.abortController.abort();
+    if (state.timeout !== null) window.clearTimeout(state.timeout);
+    state.timeout = null;
+    state.abortController = null;
+    state.isLoading = false;
+}
+
 function finishLoad(loadId) {
     if (loadId !== state.loadId) return;
+    if (state.timeout !== null) window.clearTimeout(state.timeout);
+    state.timeout = null;
     state.isLoading = false;
     state.abortController = null;
 }
@@ -271,17 +294,26 @@ function loadNextPage() {
     state.visited[requestedUrl] = true;
     state.isLoading = true;
     state.abortController = typeof AbortController === 'function' ? new AbortController() : null;
-    GM_log('loading next page: ' + requestedUrl);
+    state.timeout = window.setTimeout(function() {
+        if (loadId !== state.loadId) return;
+        cancelLoad();
+        delete state.visited[requestedUrl];
+        state.retryAfter = Date.now() + 3000;
+    }, 15000);
 
-    var fetchOptions = { credentials: 'same-origin' };
+    var fetchOptions = { mode: 'same-origin', credentials: 'same-origin' };
     if (state.abortController) fetchOptions.signal = state.abortController.signal;
 
     fetch(requestedUrl, fetchOptions)
         .then(function(response) {
+            if (state.destroyed || loadId !== state.loadId) return;
             if (!response.ok) throw new Error('HTTP ' + response.status);
+            var contentType = response.headers.get('content-type');
+            if (contentType && !/^text\/html(?:;|$)/i.test(contentType)) throw new Error('Expected HTML');
+            if (Number(response.headers.get('content-length')) > 2 * 1024 * 1024) throw new Error('Page too large');
             var responseUrl = canonicalUrl(response.url || requestedUrl, requestedUrl) || requestedUrl;
             if (new URL(responseUrl).origin !== state.origin) throw new Error('cross-origin redirect blocked');
-            state.visited[responseUrl] = true;
+            if (responseUrl !== requestedUrl && state.visited[responseUrl]) throw new Error('Already visited');
             return response.text().then(function(html) {
                 return { html: html, responseUrl: responseUrl };
             });
@@ -295,6 +327,8 @@ function loadNextPage() {
                 scheduleScrollCheck(350);
                 return;
             }
+            if (result.html.length > 2 * 1024 * 1024) throw new Error('Page too large');
+            state.visited[result.responseUrl] = true;
             var sourceDocument = new DOMParser().parseFromString(result.html, 'text/html');
             var contentBaseUrl = resolvedDocumentBase(sourceDocument, result.responseUrl);
             var followingUrl = findNextPageUrl(sourceDocument, contentBaseUrl);
@@ -304,12 +338,13 @@ function loadNextPage() {
             state.retryAfter = 0;
             GM_log('loaded ' + addedCount + ' elements from page ' + state.currentPage + ' (total: ' + state.totalLoaded + ')');
             finishLoad(loadId);
-            if (state.nextPageUrl) scheduleScrollCheck(100);
+            // Stop automatic chains on short pages. Another scroll still loads the next page.
+            if (state.nextPageUrl && state.currentPage < 4) scheduleScrollCheck(100);
         })
         .catch(function(error) {
             if (loadId !== state.loadId) return;
             if (!state.destroyed && error.name !== 'AbortError') {
-                GM_log('failed to load next page: ' + error.message);
+                GM_log('could not load the next page');
                 delete state.visited[requestedUrl];
                 state.retryAfter = Date.now() + 3000;
             }
@@ -325,8 +360,7 @@ function clearAppendedPages() {
 }
 
 function resetForNavigation() {
-    state.loadId++;
-    if (state.abortController) state.abortController.abort();
+    cancelLoad();
     clearAppendedPages();
     state.documentUrl = currentDocumentUrl();
     state.origin = window.location.origin;
@@ -336,17 +370,17 @@ function resetForNavigation() {
     state.currentPage = 1;
     state.totalLoaded = 0;
     state.isLoading = false;
-    state.nextPageUrl = findNextPageUrl(document, state.documentUrl);
+    state.nextPageUrl = findNextPageUrl(document, document.baseURI || state.documentUrl);
     state.lastNextScanAt = Date.now();
     state.retryAfter = 0;
 }
 
 function checkScrollPosition() {
-    if (!CFG.enabled || state.destroyed) return;
-    if (currentDocumentUrl() !== state.documentUrl) resetForNavigation();
-    if (state.isLoading || Date.now() < state.retryAfter) return;
+    if (!CFG.enabled || state.destroyed || !window.fetch || !window.DOMParser) return;
+    if (currentDocumentUrl() !== state.documentUrl) return onHistoryNavigation();
+    if (document.hidden || state.isLoading || Date.now() < state.retryAfter) return;
     if (!state.nextPageUrl && Date.now() - state.lastNextScanAt >= 2000) {
-        state.nextPageUrl = findNextPageUrl(document, state.documentUrl);
+        state.nextPageUrl = findNextPageUrl(document, document.baseURI || state.documentUrl);
         state.lastNextScanAt = Date.now();
     }
     if (!state.nextPageUrl) return;
@@ -379,9 +413,28 @@ function onHistoryNavigation() {
 }
 
 function startMonitoring() {
-    if (!CFG.enabled || state.destroyed || !document.body) return;
+    if (!CFG.enabled || state.destroyed || !document.body || !window.fetch || !window.DOMParser) return;
     resetForNavigation();
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    window.addEventListener('pageshow', onScroll);
+    document.addEventListener('visibilitychange', onScroll);
+    if (window.MutationObserver) {
+        state.observer = new MutationObserver(function(changes) {
+            if (currentDocumentUrl() !== state.documentUrl) return onHistoryNavigation();
+            if (state.isLoading || state.nextPageUrl || state.currentPage > 1) return;
+            for (var i = 0; i < changes.length; i++) {
+                if (changes[i].type === 'attributes' || Array.prototype.some.call(changes[i].addedNodes, function(node) {
+                    return node.nodeType === 1 && (node.matches('a[href]') || node.querySelector('a[href]'));
+                })) {
+                    state.lastNextScanAt = 0;
+                    if (state.scrollTimer === null) scheduleScrollCheck(350);
+                    return;
+                }
+            }
+        });
+        state.observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+    }
     if (!state.nextPageUrl) {
         GM_log('auto pagination: no next-page link found');
         return;
@@ -397,20 +450,23 @@ function onPageHide(event) {
 function destroy() {
     if (state.destroyed) return;
     state.destroyed = true;
-    state.loadId++;
-    if (state.abortController) state.abortController.abort();
+    cancelLoad();
+    if (state.observer) state.observer.disconnect();
     if (state.scrollTimer !== null) window.clearTimeout(state.scrollTimer);
     clearAppendedPages();
     if (state.style && state.style.parentNode) state.style.parentNode.removeChild(state.style);
     document.removeEventListener('DOMContentLoaded', startMonitoring);
     window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onScroll);
+    window.removeEventListener('pageshow', onScroll);
+    document.removeEventListener('visibilitychange', onScroll);
     window.removeEventListener('popstate', onHistoryNavigation);
     window.removeEventListener('hashchange', onHistoryNavigation);
     window.removeEventListener('pagehide', onPageHide);
     if (window[STATE_KEY] === state) delete window[STATE_KEY];
 }
 
-state.style = GM_addStyle('\
+if (CFG.enabled && CFG.showSeparator) state.style = GM_addStyle('\
 .saveit-page-separator {\
     box-sizing: border-box !important;\
     clear: both !important;\
@@ -428,8 +484,8 @@ state.style = GM_addStyle('\
 state.visited[state.documentUrl] = true;
 state.visited[canonicalUrl(state.documentUrl, state.documentUrl) || state.documentUrl] = true;
 window.addEventListener('pagehide', onPageHide);
-window.addEventListener('popstate', onHistoryNavigation);
-window.addEventListener('hashchange', onHistoryNavigation);
+if (CFG.enabled) window.addEventListener('popstate', onHistoryNavigation);
+if (CFG.enabled) window.addEventListener('hashchange', onHistoryNavigation);
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', startMonitoring, { once: true });
 } else {

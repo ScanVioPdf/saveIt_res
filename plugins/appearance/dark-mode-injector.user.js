@@ -3,7 +3,7 @@
 // @name:zh-CN   暗黑模式注入
 // @name:zh-TW   深色模式注入
 // @namespace    saveit.browser.dark-mode-injector
-// @version      1.1.0
+// @version      1.2.0
 // @description  Applies a reversible dark color filter to pages without a known native dark theme
 // @description:zh-CN  为没有已知原生深色主题的网页应用可还原的深色滤镜
 // @description:zh-TW  為沒有已知原生深色主題的網頁套用可還原的深色濾鏡
@@ -15,8 +15,8 @@
 // @grant        GM_addStyle
 // @saveit-option {"type":"switch","key":"enabled","label":"Enable dark mode injection","description":"Apply dark styles to supported websites","default":true}
 // @saveit-option {"type":"switch","key":"invert_images","label":"Preserve media colors","description":"Counter-invert images, videos, canvases, and embedded frames","default":true}
-// @saveit-option {"type":"number","key":"brightness","label":"Brightness (%)","description":"Overall brightness adjustment","default":100,"min":50,"max":150}
-// @saveit-option {"type":"number","key":"contrast","label":"Contrast (%)","description":"Overall contrast adjustment","default":100,"min":50,"max":150}
+// @saveit-option {"type":"slider","key":"brightness","label":"Brightness (%)","description":"Overall brightness adjustment","default":100,"min":50,"max":150}
+// @saveit-option {"type":"slider","key":"contrast","label":"Contrast (%)","description":"Overall contrast adjustment","default":100,"min":50,"max":150}
 // ==/UserScript==
 
 'use strict';
@@ -41,6 +41,7 @@ var CFG = {
 
 var state = {
     style: null,
+    observer: null,
     destroyed: false,
     destroy: destroy
 };
@@ -60,27 +61,34 @@ function isHost(hostname, domain) {
     return hostname === domain || hostname.endsWith('.' + domain);
 }
 
+var preference = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+function usesDarkScheme(value) {
+    var tokens = (value || '').toLowerCase().trim().split(/\s+/);
+    return tokens.indexOf('dark') !== -1 && (tokens.indexOf('light') === -1 || !!(preference && preference.matches));
+}
+
 function hasKnownNativeDarkMode() {
     var hostname = window.location.hostname.toLowerCase();
     for (var i = 0; i < NATIVE_DARK_HOSTS.length; i++) {
         if (isHost(hostname, NATIVE_DARK_HOSTS[i])) return true;
     }
 
-    var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
-    if (!colorSchemeMeta) return false;
-    var schemes = (colorSchemeMeta.content || '').toLowerCase().trim().split(/\s+/);
-    var supportsDark = schemes.indexOf('dark') !== -1;
-    var supportsLight = schemes.indexOf('light') !== -1;
-    if (!supportsDark) return false;
-    if (!supportsLight) return true;
-    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var theme = 'html.dark, body.dark, html.dark-mode, body.dark-mode, ' +
+        'html[data-theme="dark"], body[data-theme="dark"], html[data-color-mode="dark"], body[data-color-mode="dark"]';
+    if (document.querySelector(theme)) return true;
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    return usesDarkScheme(meta && meta.content) || usesDarkScheme(getComputedStyle(document.documentElement).colorScheme);
 }
 
-function injectDarkMode() {
-    if (!CFG.enabled || hasKnownNativeDarkMode()) {
-        GM_log('dark mode injection skipped (disabled or native theme detected)');
+function syncTheme() {
+    if (state.destroyed || !CFG.enabled || !document.documentElement) return;
+    if (hasKnownNativeDarkMode()) {
+        if (state.style) state.style.remove();
+        state.style = null;
         return;
     }
+    if (state.style && state.style.parentNode) return;
 
     var mediaRule = CFG.preserveMedia
         ? 'img, video, canvas, iframe { filter: invert(1) hue-rotate(180deg) !important; }'
@@ -97,12 +105,30 @@ html {\
     GM_log('dark mode injected (brightness=' + CFG.brightness + '%, contrast=' + CFG.contrast + '%)');
 }
 
-function removeStyleForNativeTheme() {
-    if (state.style && hasKnownNativeDarkMode()) {
-        state.style.remove();
-        state.style = null;
-        GM_log('removed dark mode injection after detecting a native theme');
+function isMeta(node) {
+    return node.nodeName === 'META';
+}
+
+function observeTheme() {
+    if (state.destroyed || !CFG.enabled) return;
+    syncTheme();
+    if (window.MutationObserver) {
+        state.observer = new MutationObserver(function(changes) {
+            // Ignore our own style node. Some WebViews discard an unsupported stylesheet.
+            for (var i = 0; i < changes.length; i++) {
+                var change = changes[i];
+                if (change.type === 'attributes' || Array.prototype.some.call(change.addedNodes, isMeta) ||
+                    Array.prototype.some.call(change.removedNodes, isMeta)) return syncTheme();
+            }
+        });
+        var attributes = { attributes: true, attributeFilter: ['class', 'data-theme', 'data-color-mode', 'style'] };
+        if (document.documentElement) state.observer.observe(document.documentElement, attributes);
+        if (document.body) state.observer.observe(document.body, attributes);
+        if (document.head) state.observer.observe(document.head, {
+            attributes: true, attributeFilter: ['content', 'name'], childList: true, subtree: true
+        });
     }
+    if (preference && preference.addListener) preference.addListener(syncTheme);
 }
 
 function onPageHide(event) {
@@ -112,16 +138,18 @@ function onPageHide(event) {
 function destroy() {
     if (state.destroyed) return;
     state.destroyed = true;
+    if (state.observer) state.observer.disconnect();
+    if (preference && preference.removeListener) preference.removeListener(syncTheme);
     if (state.style && state.style.parentNode) state.style.parentNode.removeChild(state.style);
-    document.removeEventListener('DOMContentLoaded', removeStyleForNativeTheme);
+    document.removeEventListener('DOMContentLoaded', observeTheme);
     window.removeEventListener('pagehide', onPageHide);
     if (window[STATE_KEY] === state) delete window[STATE_KEY];
 }
 
 window.addEventListener('pagehide', onPageHide);
-injectDarkMode();
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', removeStyleForNativeTheme, { once: true });
+    syncTheme();
+    document.addEventListener('DOMContentLoaded', observeTheme, { once: true });
 } else {
-    removeStyleForNativeTheme();
+    observeTheme();
 }
