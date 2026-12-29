@@ -3,7 +3,7 @@
 // @name:zh-CN   自动翻页
 // @name:zh-TW   自動翻頁
 // @namespace    saveit.browser.auto-pagination
-// @version      1.2.0
+// @version      1.2.1
 // @description  Automatically loads the next same-site page when scrolling near the bottom
 // @description:zh-CN  滚动接近底部时自动加载同一站点的下一页
 // @description:zh-TW  捲動接近底部時自動載入同一網站的下一頁
@@ -159,6 +159,22 @@ function findContentPair(sourceDocument) {
     var sourceArticle = sourceDocument.querySelector('article');
     var targetArticle = document.querySelector('article');
     if (sourceArticle && sourceArticle.parentElement && targetArticle && targetArticle.parentElement) {
+        // A product grid can put each article in its own list item. Append all
+        // matching rows to the list instead of nesting one article in the first card.
+        var sourceRow = sourceArticle.parentElement;
+        var targetRow = targetArticle.parentElement;
+        if (sourceRow.tagName === 'LI' || targetRow.tagName === 'LI') {
+            var sourceList = sourceRow.parentElement;
+            var targetList = targetRow.parentElement;
+            if (sourceRow.tagName !== 'LI' || targetRow.tagName !== 'LI' || !sourceList || !targetList ||
+                !/^(UL|OL)$/.test(sourceList.tagName) || sourceList.tagName !== targetList.tagName) return null;
+            var rows = Array.prototype.filter.call(sourceList.children, function(row) {
+                return row.tagName === 'LI' && Array.prototype.some.call(row.children, function(child) {
+                    return child.tagName === 'ARTICLE';
+                });
+            });
+            return { sourceNodes: rows, target: targetList };
+        }
         var sourceArticles = Array.prototype.filter.call(sourceArticle.parentElement.children, function(child) {
             return child.tagName === 'ARTICLE';
         });
@@ -234,8 +250,8 @@ function prepareClone(node, baseUrl) {
     return clone;
 }
 
-function createPageSeparator(pageNumber) {
-    var separator = document.createElement('div');
+function createPageSeparator(pageNumber, target) {
+    var separator = document.createElement(/^(UL|OL)$/.test(target.tagName) ? 'li' : 'div');
     separator.className = 'saveit-page-separator';
     separator.setAttribute('role', 'separator');
     separator.textContent = '\u2500\u2500\u2500 ' + pageNumber + ' \u2500\u2500\u2500';
@@ -258,7 +274,7 @@ function appendPage(sourceDocument, baseUrl) {
 
     state.currentPage++;
     if (CFG.showSeparator) {
-        var separator = createPageSeparator(state.currentPage);
+        var separator = createPageSeparator(state.currentPage, pair.target);
         pair.target.appendChild(separator);
         state.appendedNodes.push(separator);
     }
@@ -468,6 +484,9 @@ function destroy() {
 
 if (CFG.enabled && CFG.showSeparator) state.style = GM_addStyle('\
 .saveit-page-separator {\
+    list-style: none !important;\
+    counter-increment: none !important;\
+    grid-column: 1 / -1 !important;\
     box-sizing: border-box !important;\
     clear: both !important;\
     width: 100% !important;\
