@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="SaveIt 网页插件指南。查看用户脚本源码、下载文件，或访问第三方作者提供的浏览器扩展安装页。">
+<title>网页插件指南 · SaveIt</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%235134CB'/%3E%3Cpath d='M20 9v16m-7-7 7 7 7-7M12 31h16' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{--ink:#201e34;--muted:#5a5b70;--dim:#67657d;--paper:#f8f8fc;--card:#fff;--line:#e1e1ee;--accent:#533ac4;--soft:#efecff;--button:#5031bd;--btnHover:#392194;--wash:#efecff;--outline:#7861d8;font:16px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--paper);color:var(--ink)}
+@media(prefers-color-scheme:dark){:root{--ink:#f2f1ff;--muted:#c1bfd5;--dim:#b3b0c9;--paper:#151422;--card:#211f31;--line:#39374d;--accent:#c1afff;--soft:#35304e;--button:#6444cb;--btnHover:#7354d4;--wash:#2b2549;--outline:#beadff}}
+*{box-sizing:border-box}html[lang=zh-CN] [lang=en],html[lang=en] [lang=zh-CN]{display:none}
+body,h1,h2,h3,p{margin:0}body{max-width:1100px;padding:0 clamp(16px,5vw,54px);margin:auto}a,button{color:var(--accent);text-decoration:none;-webkit-tap-highlight-color:transparent}a:hover{text-decoration:underline;text-underline-offset:4px}a:focus-visible,button:focus-visible{outline:3px solid var(--outline);outline-offset:4px}a,button,h3{overflow-wrap:anywhere}svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;width:19px;height:19px}header,footer,.brand,.actions,.pill,.lead,.name,.tools,h2,nav,button{display:flex;align-items:center}header,footer,.lead,.tools{justify-content:space-between}header{padding:23px 0}.brand{font-weight:800;font-size:21px;letter-spacing:-.5px;gap:10px;color:var(--ink)}.brand svg{height:36px;width:36px;background:var(--button);padding:6px;color:#fff;border-radius:12px;stroke-width:2.4}button{gap:7px;border-radius:100px;border:1px solid var(--line);padding:6px 14px;min-height:40px;cursor:pointer;font:inherit;font-size:14px;color:var(--ink);background:var(--card)}button[hidden]{display:none}button:hover{background:var(--soft)}
+.lead{background:var(--wash);padding:clamp(25px,5vw,48px);border-radius:26px;gap:16px;overflow:hidden}.lead>div{max-width:610px;position:relative}.kicker{color:var(--accent);font-size:12px;letter-spacing:2px;font-weight:750;margin-bottom:10px}.lead h1{font-size:clamp(30px,4vw,44px);line-height:1.22;letter-spacing:-.035em;margin-bottom:13px}.lead p{color:var(--muted);font-size:16px;max-width:58ch}.art{width:26%;max-width:232px;height:auto;stroke:none;overflow:visible}nav,.actions{gap:12px 22px;flex-wrap:wrap}nav{margin-top:23px}nav a{font-size:15px;font-weight:650;display:inline-flex;align-items:center;gap:6px;min-height:36px}nav svg{width:16px;height:16px}
+section{margin-top:38px;scroll-margin-top:20px}h2{font-size:23px;gap:10px;line-height:1.45;letter-spacing:-.03em}h2 small{font-size:14px;font-weight:600;letter-spacing:0;color:var(--accent);background:var(--soft);min-width:26px;text-align:center;border-radius:8px;padding:2px 6px}.note{font-size:14px;color:var(--muted);margin-top:6px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:19px}article,.tools{border:1px solid var(--line);border-radius:19px;background:var(--card);padding:23px;min-width:0}article{display:flex;flex-direction:column;gap:15px}.name{gap:13px}.icon{width:43px;height:43px;border-radius:14px;display:grid;place-items:center;flex-shrink:0}.icon svg{height:24px;width:24px}.lilac{background:#eee9ff;color:#6141c1}.rose{background:#ffe8ec;color:#b63359}.teal{background:#d9f5ee;color:#147359}.blue{background:#e5eeff;color:#295fbb}.amber{background:#fff0d4;color:#925301}h3{font-size:19px;line-height:1.36;letter-spacing:-.02em}.meta{color:var(--dim);font-size:13px;line-height:1.55;margin-top:3px}article>p{color:var(--muted);font-size:15px;line-height:1.75}.actions{margin-top:auto;padding-top:4px}.actions a,.tools a,footer a{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:14px;font-weight:600;min-height:42px}.actions .pill{padding:8px 16px;border-radius:12px;background:var(--button);color:white}.pill:hover{background:var(--btnHover);text-decoration:none}.pill.ext{color:var(--accent);background:var(--soft)}.pill.ext:hover{box-shadow:inset 0 0 0 1px var(--accent)}.actions svg,.tools svg{height:17px;width:17px}.tools{padding:14px 22px;gap:12px;flex-wrap:wrap}.tools h3{font-size:17px}.tools .actions{gap:4px 16px;padding:0}.tools .actions a{font-size:14px}.fine{margin-top:32px;display:flex;gap:10px;font-size:14px;color:var(--muted)}.fine svg{margin-top:2px;color:var(--accent)}footer{margin:24px 0 12px;border-top:1px solid var(--line);padding:16px 0;color:var(--dim);font-size:13px;gap:10px;flex-wrap:wrap}
+@media(max-width:810px){.grid{grid-template-columns:1fr}.art{width:22%}.lead{padding:30px}.tools h3{font-size:18px}}
+@media(max-width:600px){header{padding:15px 0}.lead{border-radius:20px;padding:23px 21px}.lead p{font-size:15px}.art{display:none}nav{gap:4px 19px;margin-top:14px}section{margin-top:29px}h2{font-size:21px}.grid{gap:12px;margin-top:15px}article{padding:19px;gap:13px}.tools{padding:12px 19px;gap:3px 10px}.actions{gap:6px 17px}.tools .actions{gap:2px 10px}.name{gap:11px}.icon{width:40px;height:40px}.actions a,.tools a{min-height:44px}footer{padding:12px 0}.actions .pill{padding:8px 13px}}
+@media(max-width:360px){article{padding:16px}.actions{gap:4px 12px}.lead{padding:20px 16px}.name h3{font-size:17px}.actions a{font-size:13px}.actions .pill{padding:8px 11px}.tools{padding:13px 16px}}
+</style>
+</head>
+<body id="top">
+<header>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M5 21h14"/></svg>SaveIt</div>
+  <button type="button" id="lang" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg><span>English</span></button>
+</header>
+<main>
+  <div class="lead">
+    <div>
+      <div class="kicker">SAVEIT &nbsp; / &nbsp; WEB PLUGINS</div>
+      <h1><span lang="zh-CN">网页插件指南</span><span lang="en">Web plugin guide</span></h1>
+      <p><span lang="zh-CN">在这里查看脚本源码、下载文件，或前往作者提供的安装页面。安装前，请核对插件能访问哪些网站、能读取或修改哪些内容。</span><span lang="en">Review the code, download a script or visit the publisher’s installation page. Check which sites a plugin can access and what it can read or change before installing.</span></p>
+      <nav><a href="#scripts"><span lang="zh-CN">用户脚本</span><span lang="en">Userscripts</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></a><a href="#extensions"><span lang="zh-CN">浏览器扩展</span><span lang="en">Extensions</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></a></nav>
+    </div>
+    <svg class="art" viewBox="0 0 232 174" aria-hidden="true">
+      <g transform="rotate(-10 112 89)"><rect x="25" y="23" width="159" height="121" rx="18" fill="#b5a6f7"/><rect x="18" y="15" width="159" height="121" rx="18" fill="#fff"/><path d="M18 48h159" stroke="#e4e0fe" stroke-width="2"/>
+      <g fill="#ab97fd"><circle cx="35" cy="32" r="4"/><circle cx="48" cy="32" r="4"/><circle cx="61" cy="32" r="4"/></g><path d="m58 75-17 14 17 14m31-28 17 14-17 14m-9-38-13 47" stroke="#6550c3" stroke-width="7"/></g>
+      <g transform="rotate(10 161 109)"><rect x="112" y="61" width="96" height="96" rx="26" fill="#583acc"/><path d="M142 91h11a8 8 0 1 1 15 0h11v12a8 8 0 1 1 0 14v12h-13a8 8 0 1 0-13 0h-12v-12a8 8 0 1 0 0-14V92z" fill="#fff"/></g>
+      <path d="M202 11v22m-11-11h22m-127 122v15m-7-7h14" stroke="#9c83f6" stroke-width="4"/>
+    </svg>
+  </div>
+  <section id="scripts" aria-labelledby="scripts-title">
+    <h2 id="scripts-title"><span lang="zh-CN">用户脚本</span><span lang="en">Userscripts</span> <small>4</small></h2>
+    <p class="note"><span lang="zh-CN">下载的 .user.js 文件需要兼容的脚本管理器。第三方脚本请在 Greasy Fork 查看代码和安装说明。</span><span lang="en">Use a compatible userscript manager for .user.js files. For third-party scripts, review the code and installation steps on Greasy Fork.</span></p>
+    <div class="grid">
+      <article>
+        <div class="name"><div class="icon rose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7zM19 5v14"/></svg></div>
+          <div><h3><span lang="zh-CN">YouTube 广告跳过</span><span lang="en">YouTube Ad Skipper</span></h3><p class="meta">SaveIt · v1.2.0 · 6.7 KiB</p></div>
+        </div>
+        <p><span lang="zh-CN">识别到播放器中的“跳过广告”按钮后自动点击，也可在广告播放期间临时静音。部分广告没有可用的跳过按钮。</span><span lang="en">Clicks the skip button when the player offers one. It can also temporarily mute ads. Some ads have no skip button.</span></p>
+        <div class="actions"><a class="pill" download="youtube-ad-skipper.user.js" href="plugins/media/youtube-ad-skipper.user.js"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span lang="zh-CN">下载脚本</span><span lang="en">Download script</span></a>
+          <a href="https://github.com/ScanVioPdf/saveIt_res/blob/63b204ebc0d8f98e1db077d5d63e88db290f9456/plugins/media/youtube-ad-skipper.user.js" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">查看源码</span><span lang="en">View source</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>
+      </article>
+      <article>
+        <div class="name"><div class="icon blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2zM7 2l4 4m6-4-4 4M8 12v3m8-3v3"/></svg></div>
+          <div><h3><span lang="zh-CN">Bilibili 广告跳过</span><span lang="en">Bilibili Ad Skipper</span></h3><p class="meta">SaveIt · v1.2.0 · 5.9 KiB</p></div>
+        </div>
+        <p><span lang="zh-CN">在 B 站网页播放器中点击已识别的广告跳过按钮，可选隐藏部分推广位。页面布局变化可能影响识别。</span><span lang="en">Clicks recognized skip buttons in the Bilibili web player and can hide some promotional banners. Layout changes may affect detection.</span></p>
+        <div class="actions"><a class="pill" download="bilibili-ad-skipper.user.js" href="plugins/media/bilibili-ad-skipper.user.js"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span lang="zh-CN">下载脚本</span><span lang="en">Download script</span></a>
+          <a href="https://github.com/ScanVioPdf/saveIt_res/blob/63b204ebc0d8f98e1db077d5d63e88db290f9456/plugins/media/bilibili-ad-skipper.user.js" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">查看源码</span><span lang="en">View source</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>
+      </article>
+      <article>
+        <div class="name"><div class="icon teal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v2"/></svg></div>
+          <div><h3><span lang="zh-CN">网页限制解除</span><span lang="en">Remove web limits</span></h3><p class="meta">Greasy Fork · #14146</p></div>
+        </div>
+        <p><span lang="zh-CN">在部分网页上恢复文字选择、复制和右键菜单。请只复制你有权使用的内容。</span><span lang="en">Restores text selection, copying and the context menu on some pages. Only copy material you are permitted to use.</span></p>
+        <div class="actions"><a href="https://greasyfork.org/zh-CN/scripts/14146-remove-web-limits" class="pill ext" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">前往安装页</span><span lang="en">Visit install page</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>
+      </article>
+      <article>
+        <div class="name"><div class="icon lilac"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.5 5.3C16 4 20 9 22 12c-.8 1.3-1.6 2.4-2.6 3.4M6.5 6.5Q3 9 2 12q8 11 15.5 5.5M9.8 9.8a3 3 0 0 0 4.4 4.4"/></svg></div>
+          <div><h3>PreventPageVisibility</h3><p class="meta">Greasy Fork · #427254</p></div>
+        </div>
+        <p><span lang="zh-CN">减少网站接收的标签页切换通知。可能影响自动暂停、进度保存等功能，无法保证后台播放。</span><span lang="en">Limits the tab visibility events a site receives. This may interfere with automatic pausing or saving progress. Background playback is not guaranteed.</span></p>
+        <div class="actions"><a href="https://greasyfork.org/zh-CN/scripts/427254-preventpagevisibility" class="pill ext" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">前往安装页</span><span lang="en">Visit install page</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>
+      </article>
+    </div>
+  </section>
+  <section id="extensions" aria-labelledby="extensions-title">
+    <h2 id="extensions-title"><span lang="zh-CN">浏览器扩展</span><span lang="en">Browser extensions</span> <small>6</small></h2>
+    <p class="note"><span lang="zh-CN">链接指向 Chrome 应用商店或开发者网站。请在支持该扩展的浏览器中安装，手机端可能不支持。</span><span lang="en">Links open the Chrome Web Store or the developer’s site. Install in a supported browser. Mobile support varies.</span></p>
+    <div class="grid">
+      <article>
+        <div class="name"><div class="icon blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8.5 12l2.5 2.5 5-5"/></svg></div>
+          <div><h3>uBlock Origin Lite</h3><p class="meta"><span lang="zh-CN">内容过滤</span><span lang="en">Content filtering</span></p></div>
+        </div>
+        <p><span lang="zh-CN">通过过滤规则减少页面中的广告和跟踪请求。若网页内容加载不全，可调整该网站的过滤级别。</span><span lang="en">Filters ads and tracking requests using rules. If a page stops loading correctly, adjust the filtering level for that site.</span></p>
+        <div class="actions"><a href="https://chromewebstore.google.com/detail/ddkjiahejlhfcafbddmgiahcphecmpfh" class="pill ext" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">商店安装页</span><span lang="en">Open store</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+          <a href="https://github.com/uBlockOrigin/uBOL-home/releases/latest" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">发布页</span><span lang="en">Releases</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>
+      </article>
+      <article>
+        <div class="name"><div class="icon teal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7m4 0h7M3 12h2m4 0h12M3 18h11m4 0h3M10 4v4h4V4zM5 10v4h4v-4zM14 16v4h4v-4z"/></svg></div>
+          <div><h3>Unhook</h3><p class="meta"><span lang="zh-CN">YouTube 网页</span><span lang="en">YouTube</span></p></div>
+        </div>
+        <p><span lang="zh-CN">按需隐藏 YouTube 首页推荐、侧栏、评论或 Shorts。可以只保留自己想看的区域。</span><span lang="en">Hide selected areas of YouTube, including home recommendations, the sidebar, comments and Shorts.</span></p>
+        <div class="actions"><a href="https://chromewebstore.google.com/detail/khncfooichmfjbepaaaebmommgaepoid" class="pill ext" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">商店安装页</span><span lang="en">Open store</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+          <a href="https://unhook.app/" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">开发者网站</span><span lang="en">Developer site</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>
+      </article>
+      <article>
+        <div class="name"><div class="icon lilac"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg></div>
+          <div><h3>UnTrap</h3><p class="meta"><span lang="zh-CN">YouTube 网页</span><span lang="en">YouTube</span></p></div>
+        </div>
+        <p><span lang="zh-CN">自定义 YouTube 首页和搜索结果，过滤关键词或频道，减少短视频等内容带来的干扰。</span><span lang="en">Customize YouTube’s home page and search results. Filter keywords or channels and hide distractions such as Shorts.</span></p>
+        <div class="actions"><a href="https://chromewebstore.google.com/detail/enboaomnljigfhfjfoalacienlhjlfil" class="pill ext" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">商店安装页</span><span lang="en">Open store</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+          <a href="https://untrap.app/" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">开发者网站</span><span lang="en">Developer site</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>
+      </article>
+      <article>
+        <div class="name"><div class="icon amber"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z"/></svg></div>
+          <div><h3>SponsorBlock</h3><p class="meta"><span lang="zh-CN">YouTube 网页</span><span lang="en">YouTube</span></p></div>
+        </div>
+        <p><span lang="zh-CN">根据社区标注提示或跳过视频中创作者录制的赞助片段。查询片段需要连接外部服务，标注可能不准确。</span><span lang="en">Highlights or skips creator-recorded sponsor segments using community submissions. Lookups contact an external service and segment markers can be inaccurate.</span></p>
+        <div class="actions"><a href="https://chromewebstore.google.com/detail/mnjggcdmjocbbbhaepdhchncahnbgone" class="pill ext" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">商店安装页</span><span lang="en">Open store</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+          <a href="https://sponsor.ajay.app/" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">开发者网站</span><span lang="en">Developer site</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>
+      </article>
+      <div class="tools"><h3>Dark Reader</h3><div class="actions">
+        <a href="https://chromewebstore.google.com/detail/eimadpbcbfnmbkopoojfekhnkhdbieeh" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">商店安装页</span><span lang="en">Open store</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+        <a href="https://darkreader.org/" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">开发者网站</span><span lang="en">Developer site</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+      </div></div>
+      <div class="tools"><h3>SingleFile</h3><div class="actions">
+        <a href="https://chromewebstore.google.com/detail/mpiodijhokgodhhofbcjdecpffjipkle" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">商店安装页</span><span lang="en">Open store</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+        <a href="https://www.getsinglefile.com/" target="_blank" rel="noopener noreferrer"><span lang="zh-CN">开发者网站</span><span lang="en">Developer site</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+      </div></div>
+    </div>
+  </section>
+  <aside class="fine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 11v5M12 7v.2"/></svg><p><span lang="zh-CN">请遵守网站条款和内容使用许可。第三方插件由各自作者维护，访问或安装前请查看其隐私说明。若网页显示或播放异常，请先停用刚安装的插件，再刷新页面。</span><span lang="en">Follow each site’s terms and content licenses. Third-party plugins are maintained by their authors. Check their privacy notices before visiting or installing. If a page stops working, disable the new plugin and reload.</span></p></aside>
+</main>
+<footer><span>SaveIt &nbsp; · &nbsp; 2026-12-31</span><a href="#top"><span lang="zh-CN">回到顶部</span><span lang="en">Back to top</span> ↑</a></footer>
+<script>
+  const toggle = document.getElementById('lang');
+  function language(english) {
+    document.documentElement.lang = english ? 'en' : 'zh-CN';
+    document.title = (english ? 'Web plugin guide' : '网页插件指南') + ' · SaveIt';
+    toggle.querySelector('span').textContent = english ? '中文' : 'English';
+    for (const a of document.querySelectorAll('a[href^="https://greasyfork.org/"]')) {
+      a.href = a.href.replace(/\/(zh-CN|en)\/scripts\//, '/' + document.documentElement.lang + '/scripts/');
+    }
+  }
+  language(new URLSearchParams(location.search).get('lang') === 'en');
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    const english = document.documentElement.lang !== 'en';
+    language(english);
+    const url = new URL(location.href);
+    if (english) url.searchParams.set('lang', 'en');
+    else url.searchParams.delete('lang');
+    history.replaceState(null, '', url);
+  });
+</script>
+</body>
+</html>
